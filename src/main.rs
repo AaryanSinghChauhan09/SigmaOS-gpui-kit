@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! SigmaOS-gpui-kit — CLI over the persistent kit store.
 //!
 //! Commands:

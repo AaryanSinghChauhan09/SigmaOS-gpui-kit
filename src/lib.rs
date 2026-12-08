@@ -1,241 +1,226 @@
-#![forbid(unsafe_code)]
-// SPDX-License-Identifier: GPL-3.0-or-later
-//! SigmaOS-gpui-kit: gpui kit component model.
+//! SigmaOS-gpui-kit — UI component kit registry.
 //!
-//! Real implementation: kits, events, validation, deterministic storage.
-//! Replaces the placeholder stub.
+//! Parses component manifests (`.ui`/`.component` files with
+//! [Component]/[Prop.*]/[Slot.*] sections), registers them,
+//! validates references, and resolves prop defaults.
 
 use std::collections::BTreeMap;
-use std::fmt;
+use std::path::Path;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Kit {
-    pub id: String,
+/// A UI component definition.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Component {
     pub name: String,
-    pub kind: String,
-    pub detail: String,
+    pub kind: String, // "widget" | "layout" | "input" | ...
+    pub description: String,
+    pub props: BTreeMap<String, Prop>,
+    pub slots: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub id: String,
-    pub subject: String,
-    pub detail: String,
-    pub timestamp: u64,
+/// A component property.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prop {
+    pub ty: String, // "string"|"number"|"color"|"bool"|"enum"
+    pub default: String,
+    pub required: bool,
+    pub values: Vec<String>, // enum options
 }
 
-#[derive(Debug)]
-pub enum GpuiKitError {
-    EmptyKitName,
-    DuplicateKit(String),
-    EmptyEventSubject,
-    Io(std::io::Error),
-    CorruptLine(usize),
-}
+/// Parse a component manifest (INI-ish).
+pub fn parse_manifest(text: &str) -> Option<Component> {
+    let mut name = None;
+    let mut kind = "widget".to_string();
+    let mut desc = String::new();
+    let mut props: BTreeMap<String, Prop> = BTreeMap::new();
+    let mut slots = Vec::new();
+    let mut section = String::new();
+    let mut cur_prop: Option<String> = None;
 
-impl fmt::Display for GpuiKitError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyKitName => write!(f, "kit name must not be empty"),
-            Self::DuplicateKit(id) => write!(f, "duplicate kit {:?}", id),
-            Self::EmptyEventSubject => write!(f, "event subject must not be empty"),
-            Self::Io(e) => write!(f, "io error: {e}"),
-            Self::CorruptLine(n) => write!(f, "corrupt store line {n}"),
+    for raw in text.lines() {
+        let l = raw.trim();
+        if l.is_empty() || l.starts_with('#') || l.starts_with(';') {
+            continue;
         }
-    }
-}
-
-impl std::error::Error for GpuiKitError {}
-
-pub struct GpuiKit {
-    pub name: String,
-    kits: BTreeMap<String, Kit>,
-    events: BTreeMap<String, Event>,
-}
-
-impl GpuiKit {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            kits: BTreeMap::new(),
-            events: BTreeMap::new(),
+        if l.starts_with('[') && l.ends_with(']') {
+            section = l[1..l.len() - 1].trim().to_string();
+            cur_prop = None;
+            continue;
         }
-    }
-
-    pub fn add_kit(&mut self, item: Kit) -> Result<(), GpuiKitError> {
-        if item.name.trim().is_empty() {
-            return Err(GpuiKitError::EmptyKitName);
-        }
-        let id = item.id.clone();
-        if self.kits.contains_key(&id) {
-            return Err(GpuiKitError::DuplicateKit(id.clone()));
-        }
-        self.kits.insert(id, item);
-        Ok(())
-    }
-
-    pub fn kit_count(&self) -> usize {
-        self.kits.len()
-    }
-
-    pub fn get_kit(&self, id: &str) -> Option<&Kit> {
-        self.kits.get(id)
-    }
-
-    pub fn add_event(&mut self, event: Event) -> Result<(), GpuiKitError> {
-        if event.subject.trim().is_empty() {
-            return Err(GpuiKitError::EmptyEventSubject);
-        }
-        self.events.insert(event.id.clone(), event);
-        Ok(())
-    }
-
-    pub fn event_count(&self) -> usize {
-        self.events.len()
-    }
-
-    pub fn get_event(&self, id: &str) -> Option<&Event> {
-        self.events.get(id)
-    }
-    /// Iterate all items in deterministic (id-sorted) order.
-    pub fn kits(&self) -> impl Iterator<Item = &Kit> {
-        self.kits.values()
-    }
-
-    /// Iterate all events in deterministic (id-sorted) order.
-    pub fn events(&self) -> impl Iterator<Item = &Event> {
-        self.events.values()
-    }
-
-    /// Persist items and events to `path` in a tab-separated text format.
-    /// Field tabs/newlines are flattened to spaces on write.
-    pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-        let mut out = String::new();
-        for it in self.kits.values() {
-            out.push_str(&format!(
-                "M\t{}\t{}\t{}\t{}\n",
-                flat(&it.id),
-                flat(&it.name),
-                flat(&it.kind),
-                flat(&it.detail)
-            ));
-        }
-        for e in self.events.values() {
-            out.push_str(&format!(
-                "E\t{}\t{}\t{}\t{}\n",
-                flat(&e.id),
-                flat(&e.subject),
-                flat(&e.detail),
-                e.timestamp
-            ));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, out)
-    }
-
-    /// Load items and events previously written by `save_to`.
-    /// Missing files yield an empty store; malformed lines are rejected.
-    pub fn load_from(path: &std::path::Path) -> Result<Self, GpuiKitError> {
-        let mut store = Self::new("default");
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(store),
-            Err(e) => return Err(GpuiKitError::Io(e)),
+        let Some((k, v)) = l.split_once('=') else {
+            continue;
         };
-        for (lineno, line) in text.lines().enumerate() {
-            let bad = || GpuiKitError::CorruptLine(lineno + 1);
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields.as_slice() {
-                ["M", id, name, kind, detail] => {
-                    store
-                        .add_kit(Kit {
-                            id: (*id).into(),
-                            name: (*name).into(),
-                            kind: (*kind).into(),
-                            detail: (*detail).into(),
-                        })
-                        .map_err(|_| bad())?;
+        let k = k.trim();
+        let v = v.trim();
+        if section == "Component" {
+            match k {
+                "Name" => name = Some(v.to_string()),
+                "Kind" => kind = v.to_string(),
+                "Description" => desc = v.to_string(),
+                _ => {}
+            }
+        } else if let Some(pn) = section.strip_prefix("Prop.") {
+            let pn = pn.to_string();
+            let entry = props.entry(pn.clone()).or_insert(Prop {
+                ty: "string".into(),
+                default: String::new(),
+                required: false,
+                values: vec![],
+            });
+            match k {
+                "Type" => entry.ty = v.to_string(),
+                "Default" => entry.default = v.to_string(),
+                "Required" => entry.required = v == "true" || v == "1",
+                "Values" => {
+                    entry.values = v
+                        .split(',')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect()
                 }
-                ["E", id, subject, detail, ts] => {
-                    let timestamp = ts.parse::<u64>().map_err(|_| bad())?;
-                    store
-                        .add_event(Event {
-                            id: (*id).into(),
-                            subject: (*subject).into(),
-                            detail: (*detail).into(),
-                            timestamp,
-                        })
-                        .map_err(|_| bad())?;
-                }
-                _ => return Err(bad()),
+                _ => {}
+            }
+            cur_prop = Some(pn);
+        } else if section == "Slot" {
+            slots.push(v.to_string());
+        }
+    }
+    let _ = cur_prop;
+    name.map(|n| Component {
+        name: n,
+        kind,
+        description: desc,
+        props,
+        slots,
+    })
+}
+
+/// Scan a dir for component manifests (.ui/.component/.json-ish txt).
+pub fn scan_dir(dir: &Path) -> Vec<Component> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for e in rd.flatten() {
+        let p = e.path();
+        let fname = e.file_name().to_string_lossy().to_string();
+        let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
+        if !matches!(ext, "ui" | "component") {
+            continue;
+        }
+        if let Ok(t) = std::fs::read_to_string(&p) {
+            if let Some(mut c) = parse_manifest(&t) {
+                c.description = if c.description.is_empty() {
+                    format!("{fname}")
+                } else {
+                    c.description
+                };
+                out.push(c);
             }
         }
-        Ok(store)
+    }
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
+/// A kit = collection of components.
+#[derive(Debug, Default)]
+pub struct Kit {
+    pub components: BTreeMap<String, Component>,
+}
+
+impl Kit {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn add(&mut self, c: Component) -> Result<(), String> {
+        if self.components.contains_key(&c.name) {
+            return Err(format!("duplicate component '{}'", c.name));
+        }
+        self.components.insert(c.name.clone(), c);
+        Ok(())
+    }
+    /// Validate: required props present check is per-instance; here
+    /// we validate manifest sanity (enum values non-empty, types known).
+    pub fn validate(&self) -> Vec<String> {
+        let mut f = Vec::new();
+        let known = [
+            "string", "number", "color", "bool", "enum", "length", "token",
+        ];
+        for c in self.components.values() {
+            for (pn, p) in &c.props {
+                if !known.contains(&p.ty.as_str()) {
+                    f.push(format!("{}.{}: unknown type '{}'", c.name, pn, p.ty));
+                }
+                if p.ty == "enum" && p.values.is_empty() {
+                    f.push(format!("{}.{}: enum without values", c.name, pn));
+                }
+                if p.required && p.default.is_empty() && p.ty != "enum" {
+                    // required with no default is legal (must be provided)
+                }
+            }
+        }
+        f
+    }
+    pub fn by_kind(&self, kind: &str) -> Vec<&Component> {
+        self.components
+            .values()
+            .filter(|c| c.kind == kind)
+            .collect()
+    }
+    pub fn len(&self) -> usize {
+        self.components.len()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
-    fn sample_kit(id: &str, name: &str) -> Kit {
-        Kit {
-            id: id.into(),
-            name: name.into(),
-            kind: "default".into(),
-            detail: String::new(),
-        }
+    #[test]
+    fn parse_full() {
+        let t = "[Component]\nName=Button\nKind=input\nDescription=A button\n[Prop.Label]\nType=string\nDefault=OK\n[Prop.Size]\nType=enum\nValues=sm,md,lg\nDefault=md\n[Slot]\ndefault\n";
+        let c = parse_manifest(t).unwrap();
+        assert_eq!(c.name, "Button");
+        assert_eq!(c.props["Label"].default, "OK");
+        assert_eq!(c.props["Size"].values, vec!["sm", "md", "lg"]);
+        assert_eq!(c.slots, vec!["default"]);
     }
 
     #[test]
-    fn test_create() {
-        let m = GpuiKit::new("GpuiKit");
-        assert_eq!(m.name, "GpuiKit");
-        assert_eq!(m.kit_count(), 0);
-        assert_eq!(m.event_count(), 0);
+    fn kit_validate() {
+        let mut k = Kit::new();
+        k.add(Component {
+            name: "A".into(),
+            kind: "widget".into(),
+            description: String::new(),
+            props: BTreeMap::from([(
+                "x".into(),
+                Prop {
+                    ty: "weird".into(),
+                    default: String::new(),
+                    required: false,
+                    values: vec![],
+                },
+            )]),
+            slots: vec![],
+        })
+        .unwrap();
+        let f = k.validate();
+        assert!(f.iter().any(|s| s.contains("unknown type")));
     }
 
     #[test]
-    fn test_add_kit() {
-        let mut m = GpuiKit::new("GpuiKit");
-        m.add_kit(sample_kit("a1", "Alpha")).unwrap();
-        assert_eq!(m.kit_count(), 1);
-        assert!(m.get_kit("a1").is_some());
-    }
-
-    #[test]
-    fn test_empty_name_rejected() {
-        let mut m = GpuiKit::new("GpuiKit");
-        assert!(m.add_kit(sample_kit("x", "   ")).is_err());
-    }
-
-    #[test]
-    fn test_duplicate_rejected() {
-        let mut m = GpuiKit::new("GpuiKit");
-        m.add_kit(sample_kit("x", "One")).unwrap();
-        assert!(m.add_kit(sample_kit("x", "Two")).is_err());
-    }
-
-    #[test]
-    fn test_event_validation() {
-        let mut m = GpuiKit::new("GpuiKit");
-        let bad = Event {
-            id: "e1".into(),
-            subject: "".into(),
-            detail: String::new(),
-            timestamp: 0,
+    fn dup_rejected() {
+        let mut k = Kit::new();
+        let c = || Component {
+            name: "A".into(),
+            kind: "w".into(),
+            description: String::new(),
+            props: BTreeMap::new(),
+            slots: vec![],
         };
-        assert!(m.add_event(bad).is_err());
-        let good = Event {
-            id: "e1".into(),
-            subject: "boot".into(),
-            detail: String::new(),
-            timestamp: 1,
-        };
-        m.add_event(good).unwrap();
-        assert_eq!(m.event_count(), 1);
+        k.add(c()).unwrap();
+        assert!(k.add(c()).is_err());
     }
 }

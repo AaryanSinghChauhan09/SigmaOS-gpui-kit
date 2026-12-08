@@ -1,165 +1,43 @@
-#![forbid(unsafe_code)]
-//! SigmaOS-gpui-kit — CLI over the persistent kit store.
-//!
-//! Commands:
-//!   kit add <id> <name> [kind] [detail]
-//!   kit list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
-//!
-//! Store location: `--store PATH`, `$SIGMAOS_GPUI_KIT_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/gpui-kit.db`.
+use gpui_kit::*;
+use std::path::Path;
 
-use std::path::PathBuf;
-use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use gpui_kit::{Event, GpuiKit, Kit};
-
-fn fail(msg: impl std::fmt::Display) -> ExitCode {
-    eprintln!("sigmaos-gpui-kit: {msg}");
-    ExitCode::FAILURE
-}
-
-fn usage() -> ! {
-    eprintln!(
-        "usage: sigmaos-gpui-kit [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 kit add <id> <name> [kind] [detail]\n\
-         \x20 kit list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
-    std::process::exit(2);
-}
-
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_GPUI_KIT_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/gpui-kit.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/gpui-kit.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("gpui-kit.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
+fn main() {
+    let mut kit = Kit::new();
+    let dirs = [
+        "/usr/share/sigmaos/ui",
+        "/usr/local/share/sigmaos/ui",
+        &format!(
+            "{}/.local/share/sigmaos/ui",
+            std::env::var("HOME").unwrap_or_default()
+        ),
+    ];
+    for d in dirs {
+        for c in scan_dir(Path::new(d)) {
+            if let Err(e) = kit.add(c) {
+                eprintln!("warn: {e}");
             }
-        } else {
-            rest.push(a.clone());
         }
     }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
-        usage();
+    println!("kit: {} components", kit.len());
+    let mut kinds: std::collections::BTreeMap<&str, usize> = Default::default();
+    for c in kit.components.values() {
+        *kinds.entry(c.kind.as_str()).or_insert(0) += 1;
     }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
-    };
-    let mut store = match GpuiKit::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "kit" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_kit(Kit {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
-            }
-            Some("list") => {
-                for it in store.kits() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
-            }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("kits: {}", store.kit_count());
-            println!("events: {}", store.event_count());
-        }
-        _ => usage(),
+    for (k, n) in &kinds {
+        println!("  {k}: {n}");
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
+    let f = kit.validate();
+    println!("validation findings: {}", f.len());
+    for x in f.iter().take(10) {
+        println!("  {x}");
     }
-    ExitCode::SUCCESS
+    for c in kit.components.values().take(10) {
+        println!(
+            "  {} [{}] props={} slots={}",
+            c.name,
+            c.kind,
+            c.props.len(),
+            c.slots.len()
+        );
+    }
 }

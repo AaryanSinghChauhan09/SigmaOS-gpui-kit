@@ -8,3 +8,7 @@ description = "SigmaOS gpui-kit component"
 [lib]
 name = "gpui_kit"
 path = "src/lib.rs"
+
+[[bin]]
+name = "SigmaOS-gpui-kit"
+path = "src/main.rs"

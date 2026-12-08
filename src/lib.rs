@@ -46,6 +46,13 @@ pub fn parse_manifest(text: &str) -> Option<Component> {
             cur_prop = None;
             continue;
         }
+        if section == "Slot" {
+            let val = l.split('=').next_back().unwrap_or(l).trim();
+            if !val.is_empty() {
+                slots.push(val.to_string());
+            }
+            continue;
+        }
         let Some((k, v)) = l.split_once('=') else {
             continue;
         };
@@ -80,8 +87,6 @@ pub fn parse_manifest(text: &str) -> Option<Component> {
                 _ => {}
             }
             cur_prop = Some(pn);
-        } else if section == "Slot" {
-            slots.push(v.to_string());
         }
     }
     let _ = cur_prop;
@@ -110,7 +115,7 @@ pub fn scan_dir(dir: &Path) -> Vec<Component> {
         if let Ok(t) = std::fs::read_to_string(&p) {
             if let Some(mut c) = parse_manifest(&t) {
                 c.description = if c.description.is_empty() {
-                    format!("{fname}")
+                    fname.to_string()
                 } else {
                     c.description
                 };
@@ -170,12 +175,14 @@ impl Kit {
     pub fn len(&self) -> usize {
         self.components.len()
     }
+    pub fn is_empty(&self) -> bool {
+        self.components.is_empty()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     #[test]
     fn parse_full() {

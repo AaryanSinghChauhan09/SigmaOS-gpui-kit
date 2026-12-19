@@ -1,6 +1,6 @@
 ---
 name: sigmaos-gpui-kit-maintenance
-description: Maintain SigmaOS-gpui-kit (system): gpui-kit platform GUI toolkit component
+description: "Maintain SigmaOS-gpui-kit (system): gpui-kit platform GUI toolkit component"
 ---
 
 # SigmaOS-gpui-kit Maintenance & Parity Skill

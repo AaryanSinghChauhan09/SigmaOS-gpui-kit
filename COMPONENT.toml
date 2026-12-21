@@ -3,7 +3,7 @@ name = "SigmaOS-gpui-kit"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "gpui-kit platform GUI toolkit component"
+description = "Parses component manifests (`.ui`/`.component` files with"
 upstream = []
 
 [contract]

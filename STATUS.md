@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** gpui-kit platform GUI toolkit component
+- **Description:** Parses component manifests (`.ui`/`.component` files with
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-gpui-kit` · Version `0.1.0` · Kind `gui_toolkit` · Category `Platform`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No

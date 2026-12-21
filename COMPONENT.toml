@@ -7,7 +7,7 @@ description = "Parses component manifests (`.ui`/`.component` files with"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["SigmaOS-gpui-kit", "sigmaos-gpui-kit"]
 depends_on = []
 
 [maturity]

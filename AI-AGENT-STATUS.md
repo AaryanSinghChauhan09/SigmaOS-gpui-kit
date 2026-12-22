@@ -7,7 +7,7 @@ state. Regenerate rather than hand-editing; per-repo truth lives in
 ## Current working status
 
 - **Component:** SigmaOS-gpui-kit
-- **Description:** Parses component manifests (`.ui`/`.component` files with
+- **Description:** UI component kit registry — parses .ui/.component manifests, registers components, validates references, resolves prop defaults
 - **Implementation:** Rust — 3 source file(s), ~286 LOC + 1 shell script(s), ~77 LOC
 - **Language:** rust · **Maturity:** Implemented
 - **Tests:** `tests/` present · **CI workflows:** 3

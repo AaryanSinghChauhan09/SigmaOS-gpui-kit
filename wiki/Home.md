@@ -4,7 +4,7 @@ gpui-kit platform GUI toolkit component
 
 ## Overview
 
-`SigmaOS-gpui-kit` — Parses component manifests (`.ui`/`.component` files with. It follows the fleet-wide
+`SigmaOS-gpui-kit` — UI component kit registry — parses .ui/.component manifests, registers components, validates references, resolves prop defaults. It follows the fleet-wide
 engineering principles: single responsibility, fail-fast errors, secure
 defaults, AAA-tested code, and SigmaOS identity only.
 

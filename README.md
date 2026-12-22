@@ -1,6 +1,6 @@
 # SigmaOS-gpui-kit
 
-- **Description:** gpui-kit platform GUI toolkit component
+- **Description:** UI component kit registry — parses .ui/.component manifests, registers components, validates references, resolves prop defaults
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~276 non-empty LOC
 - **Tests:** `tests/` present

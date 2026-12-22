@@ -3,7 +3,7 @@ name = "SigmaOS-gpui-kit"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "Parses component manifests (`.ui`/`.component` files with"
+description = "UI component kit registry — parses .ui/.component manifests, registers components, validates references, resolves prop defaults"
 upstream = []
 
 [contract]

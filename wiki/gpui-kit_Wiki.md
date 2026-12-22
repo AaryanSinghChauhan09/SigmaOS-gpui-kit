@@ -4,7 +4,7 @@ gpui-kit platform GUI toolkit component
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `SigmaOS-gpui-kit`, `sigmaos-gpui-kit`
 - **Maturity:** Implemented
 - **Language:** rust
 

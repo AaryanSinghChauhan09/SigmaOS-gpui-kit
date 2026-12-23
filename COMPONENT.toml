@@ -4,6 +4,7 @@ tier = 2
 stability = "beta"
 language = "rust"
 description = "UI component kit registry — parses .ui/.component manifests, registers components, validates references, resolves prop defaults"
+license = "GPL-3.0-or-later"
 upstream = []
 
 [contract]
